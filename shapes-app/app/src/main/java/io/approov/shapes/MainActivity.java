@@ -43,6 +43,9 @@ import javax.net.ssl.HttpsURLConnection;
 
 public class MainActivity extends Activity {
     private static final String TAG = MainActivity.class.getSimpleName();
+    // Tells the Shapes API which quickstart sent the request
+    private static final String QUICKSTART_HEADER = "X-Approov-Quickstart";
+    private static final String QUICKSTART_ID = "quickstart-android-java-httpsurlconn";
     private Activity activity;
     private View statusView = null;
     private ImageView statusImageView = null;
@@ -152,6 +155,8 @@ public class MainActivity extends Activity {
                             URL url = new URL(getResources().getString(R.string.hello_url));
                             connection = (HttpsURLConnection) url.openConnection();
                             connection.setRequestMethod("GET");
+                            connection.addRequestProperty("Api-Key", getResources().getString(R.string.shapes_api_key));
+                            connection.addRequestProperty(QUICKSTART_HEADER, QUICKSTART_ID);
                             connection.connect();
                             msg = "Http status code " + connection.getResponseCode();
                             if (connection.getResponseCode() == 200)
@@ -206,6 +211,7 @@ public class MainActivity extends Activity {
                         connection = (HttpsURLConnection) url.openConnection();
                         connection.setRequestMethod("GET");
                         connection.addRequestProperty("Api-Key", getResources().getString(R.string.shapes_api_key));
+                        connection.addRequestProperty(QUICKSTART_HEADER, QUICKSTART_ID);
 
                         // *** UNCOMMENT THE LINE BELOW FOR APPROOV USING SECRETS PROTECTION ***
                         //ApproovService.addSubstitutionHeader("Api-Key", null);
