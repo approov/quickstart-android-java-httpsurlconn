@@ -26,7 +26,7 @@ import java.net.URL;
 
 import javax.net.ssl.HttpsURLConnection;
 
-// *** UNCOMMENT THE LINE BELOW FOR APPROOV ***
+// *** STEP 6: UNCOMMENT THE LINE BELOW TO SEND REQUESTS THROUGH APPROOV ***
 //import io.approov.service.httpsurlconn.ApproovService;
 
 public class MainActivity extends Activity implements ShapesRequest.Receiver {
@@ -110,10 +110,7 @@ public class MainActivity extends Activity implements ShapesRequest.Receiver {
         connection.addRequestProperty("Api-Key", apiKey);
         connection.addRequestProperty(QUICKSTART_HEADER, QUICKSTART_ID);
 
-        // *** UNCOMMENT THE LINE BELOW FOR APPROOV USING SECRETS PROTECTION ***
-        //ApproovService.addSubstitutionHeader("Api-Key", null);
-
-        // *** UNCOMMENT THE LINE BELOW FOR APPROOV ***
+        // *** STEP 6: UNCOMMENT THE LINE BELOW TO SEND REQUESTS THROUGH APPROOV ***
         //ApproovService.addApproov(connection);
 
         connection.connect();
