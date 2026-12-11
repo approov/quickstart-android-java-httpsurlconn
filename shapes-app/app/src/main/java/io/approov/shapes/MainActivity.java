@@ -110,9 +110,6 @@ public class MainActivity extends Activity implements ShapesRequest.Receiver {
         connection.addRequestProperty("Api-Key", apiKey);
         connection.addRequestProperty(QUICKSTART_HEADER, QUICKSTART_ID);
 
-        // *** STEP 9: UNCOMMENT THE LINE BELOW TO PROTECT THE API KEY ***
-        //ApproovService.addSubstitutionHeader("Api-Key", null);
-
         // *** STEP 6: UNCOMMENT THE LINE BELOW TO SEND REQUESTS THROUGH APPROOV ***
         //ApproovService.addApproov(connection);
 
