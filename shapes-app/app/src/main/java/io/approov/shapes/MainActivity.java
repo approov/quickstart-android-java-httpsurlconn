@@ -18,22 +18,10 @@
 package io.approov.shapes;
 
 import android.app.Activity;
-import android.os.AsyncTask;
+import android.content.pm.ActivityInfo;
 import android.os.Bundle;
-import android.util.Log;
-import android.view.View;
-import android.widget.Button;
-import android.widget.ImageView;
-import android.widget.TextView;
 
-import org.json.JSONException;
-import org.json.JSONObject;
-
-import java.io.BufferedInputStream;
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.URL;
 
 import javax.net.ssl.HttpsURLConnection;
@@ -41,204 +29,114 @@ import javax.net.ssl.HttpsURLConnection;
 // *** UNCOMMENT THE LINE BELOW FOR APPROOV ***
 //import io.approov.service.httpsurlconn.ApproovService;
 
-public class MainActivity extends Activity {
-    private static final String TAG = MainActivity.class.getSimpleName();
-    private Activity activity;
-    private View statusView = null;
-    private ImageView statusImageView = null;
-    private TextView statusTextView = null;
-    private Button helloCheckButton = null;
-    private Button shapesCheckButton = null;
+public class MainActivity extends Activity implements ShapesRequest.Receiver {
+    // Tells the Shapes API which quickstart sent the request
+    private static final String QUICKSTART_HEADER = "X-Approov-Quickstart";
+    private static final String QUICKSTART_ID = "quickstart-android-java-httpsurlconn";
 
-    /**
-     * Helper method to read the response from the Shapes endpoint and to select the
-     * appropriate shapes image.
-     *
-     * @param connection provides the response from the endpoint
-     * @return resource identifier to show
-     */
-    private int readShapesResponse(HttpsURLConnection connection) {
-        // read the response String
-        String result = null;
-        StringBuilder sb = new StringBuilder();
-        InputStream is = null;
-        try {
-            is = new BufferedInputStream(connection.getInputStream());
-            BufferedReader br = new BufferedReader(new InputStreamReader(is));
-            String inputLine;
-            while ((inputLine = br.readLine()) != null) {
-                sb.append(inputLine);
-            }
-            result = sb.toString();
-        }
-        catch (Exception e) {
-            Log.d(TAG, "Error reading Shapes response InputStream");
-            return R.drawable.confused;
-        }
-        finally {
-            if (is != null) {
-                try {
-                    is.close();
-                }
-                catch (IOException e) {
-                    Log.d(TAG, "Error closing Shapes response InputStream");
-                }
-            }
-        }
+    private static final String STATE_OUTCOME = "outcome";
+    private static final String STATE_INSTALL_SIGNATURE = "installSignature";
 
-        // decode the JSON to get the response
-        JSONObject shapeJSON = null;
-        try {
-            shapeJSON = new JSONObject(result);
-        } catch (JSONException e) {
-            Log.d(TAG, "Invalid JSON from Shapes response");
-            return R.drawable.confused;
+    // the one request in flight, kept outside the activity; while it runs, taps on both buttons are ignored
+    private final ShapesRequest requests = ShapesRequest.shared();
+    private ShapesScreen screen;
+
+    // the last result, and message_signature.install from the last shape response, for the protection meter
+    private Outcome lastOutcome;
+    private String installSignature;
+
+    @Override
+    @SuppressWarnings("deprecation") // getSerializable, the only form on Android 12 and older
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // phones are portrait only; tablets turn freely
+        if (getResources().getConfiguration().smallestScreenWidthDp < 600) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
-        if (shapeJSON != null) {
-            try {
-                String shape = shapeJSON.getString("shape");
-                if (shape != null) {
-                    if (shape.equalsIgnoreCase("square")) {
-                        return R.drawable.square;
-                    } else if (shape.equalsIgnoreCase("circle")) {
-                        return R.drawable.circle;
-                    } else if (shape.equalsIgnoreCase("rectangle")) {
-                        return R.drawable.rectangle;
-                    } else if (shape.equalsIgnoreCase("triangle")) {
-                        return R.drawable.triangle;
-                    }
-                }
-            } catch (JSONException e) {
-                Log.d(TAG, "JSONException from Shapes response: " + e.toString());
-            }
+        setContentView(R.layout.activity_main);
+        screen = new ShapesScreen(this, this::sayHello, this::getShape);
+
+        // after a rotation or a switch to dark mode, show the last result again
+        if (savedInstanceState != null) {
+            lastOutcome = (Outcome) savedInstanceState.getSerializable(STATE_OUTCOME);
+            installSignature = savedInstanceState.getString(STATE_INSTALL_SIGNATURE);
         }
-        return R.drawable.confused;
+        if (lastOutcome != null) screen.showOutcome(lastOutcome, false);
+        requests.attach(this);
+        showProtection();
     }
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-        activity = this;
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putSerializable(STATE_OUTCOME, lastOutcome);
+        outState.putString(STATE_INSTALL_SIGNATURE, installSignature);
+    }
 
-        // find controls
-        statusView = findViewById(R.id.viewStatus);
-        statusImageView = (ImageView) findViewById(R.id.imgStatus);
-        statusTextView = findViewById(R.id.txtStatus);
-        helloCheckButton = findViewById(R.id.btnConnectionCheck);
-        shapesCheckButton = findViewById(R.id.btnShapesCheck);
+    @Override
+    protected void onDestroy() {
+        requests.detach(this);
+        super.onDestroy();
+    }
 
-       // handle hello connection check
-       helloCheckButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                // hide status
-                activity.runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        statusView.setVisibility(View.INVISIBLE);
-                    }
-                });
+    // handle the hello connection check
+    private void sayHello() {
+        final String helloUrl = getResources().getString(R.string.hello_url);
+        final String apiKey = getResources().getString(R.string.shapes_api_key);
+        requests.start(helloUrl, () -> {
+            // runs in a background thread to avoid blocking the UI thread
+            URL url = new URL(helloUrl);
+            HttpsURLConnection connection = ShapesRequest.withTimeout((HttpsURLConnection) url.openConnection());
+            connection.setRequestMethod("GET");
+            connection.addRequestProperty("Api-Key", apiKey);
+            connection.addRequestProperty(QUICKSTART_HEADER, QUICKSTART_ID);
+            connection.connect();
+            return connection;
+        }, true);
+    }
 
-                // run our HTTP request in a background thread to avoid blocking the UI thread
-                AsyncTask.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        // fetch from the endpoint
-                        int imgId = R.drawable.confused;
-                        String msg;
-                        HttpsURLConnection connection = null;
-                        try {
-                            URL url = new URL(getResources().getString(R.string.hello_url));
-                            connection = (HttpsURLConnection) url.openConnection();
-                            connection.setRequestMethod("GET");
-                            connection.connect();
-                            msg = "Http status code " + connection.getResponseCode();
-                            if (connection.getResponseCode() == 200)
-                                imgId = R.drawable.hello;
-                        }
-                        catch (IOException e) {
-                            Log.d(TAG, "Hello call failed: " + e.toString());
-                            msg = "Hello call failed: " + e.toString();
-                        }
-                        if (connection != null)
-                            connection.disconnect();
+    // handle getting shapes
+    private void getShape() {
+        final String shapesUrl = getResources().getString(R.string.shapes_url);
+        final String apiKey = getResources().getString(R.string.shapes_api_key);
+        requests.start(shapesUrl, () -> openShapes(shapesUrl, apiKey), false);
+    }
 
-                        // display the result
-                        final int finalImgId = imgId;
-                        final String finalMsg = msg;
-                        activity.runOnUiThread(new Runnable() {
-                            @Override
-                            public void run() {
-                                statusImageView.setImageResource(finalImgId);
-                                statusTextView.setText(finalMsg);
-                                statusView.setVisibility(View.VISIBLE);
-                            }
-                        });
+    // Opens the shapes request. It runs in a background thread to avoid blocking the UI thread.
+    private static HttpsURLConnection openShapes(String shapesUrl, String apiKey) throws IOException {
+        URL url = new URL(shapesUrl);
+        HttpsURLConnection connection = ShapesRequest.withTimeout((HttpsURLConnection) url.openConnection());
+        connection.setRequestMethod("GET");
+        connection.addRequestProperty("Api-Key", apiKey);
+        connection.addRequestProperty(QUICKSTART_HEADER, QUICKSTART_ID);
 
-                    }
-                });
-            }
-        });
+        // *** UNCOMMENT THE LINE BELOW FOR APPROOV USING SECRETS PROTECTION ***
+        //ApproovService.addSubstitutionHeader("Api-Key", null);
 
-        // handle getting shapes
-        shapesCheckButton.setOnClickListener(new View.OnClickListener() {
-        @Override
-        public void onClick(View view) {
-            // hide status
-            activity.runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    statusView.setVisibility(View.INVISIBLE);
-                }
-            });
+        // *** UNCOMMENT THE LINE BELOW FOR APPROOV ***
+        //ApproovService.addApproov(connection);
 
-            // run our HTTP request in a background thread to avoid blocking the UI thread
-            AsyncTask.execute(new Runnable() {
-                @Override
-                public void run() {
-                    // fetch from the endpoint
-                    int imgId = R.drawable.confused;
-                    String msg;
-                    HttpsURLConnection connection = null;
-                    try {
-                        URL url = new URL(getResources().getString(R.string.shapes_url));
-                        connection = (HttpsURLConnection) url.openConnection();
-                        connection.setRequestMethod("GET");
-                        connection.addRequestProperty("Api-Key", getResources().getString(R.string.shapes_api_key));
+        connection.connect();
+        return connection;
+    }
 
-                        // *** UNCOMMENT THE LINE BELOW FOR APPROOV USING SECRETS PROTECTION ***
-                        //ApproovService.addSubstitutionHeader("Api-Key", null);
+    @Override
+    public void showLoading(boolean hello, String path) {
+        screen.showLoading(hello, path);
+    }
 
-                        // *** UNCOMMENT THE LINE BELOW FOR APPROOV ***
-                        //ApproovService.addApproov(connection);
+    @Override
+    public void showResult(String path, Outcome outcome) {
+        lastOutcome = outcome;
+        // a shape response says whether the API checked a message signature; a rejection leaves the meter as it was
+        if (outcome.isShape) installSignature = outcome.installSignature;
+        screen.showOutcome(outcome, true);
+        showProtection();
+    }
 
-                        connection.connect();
-                        msg = "Http status code " + connection.getResponseCode();
-                        if (connection.getResponseCode() == 200)
-                            imgId = readShapesResponse(connection);
-                    } catch (IOException e) {
-                        Log.d(TAG, "Shapes call failed: " + e.toString());
-                        msg = "Shapes call failed: " + e.toString();
-                    }
-                    if (connection != null)
-                        connection.disconnect();
-
-                    // display the result
-                    final int finalImgId = imgId;
-                    final String finalMsg = msg;
-                    activity.runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            statusImageView.setImageResource(finalImgId);
-                            statusTextView.setText(finalMsg);
-                            statusView.setVisibility(View.VISIBLE);
-                        }
-                    });
-
-                }
-            });
-        }
-    });
+    // The protection meter follows the path of the shapes URL in strings.xml
+    private void showProtection() {
+        String path = Outcome.pathOf(getResources().getString(R.string.shapes_url));
+        screen.showProtection(path, Protection.of(path, installSignature));
     }
 }

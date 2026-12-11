@@ -42,7 +42,7 @@ See [using a development key](https://approov.io/docs/latest/approov-usage-docum
 The default header name of `Approov-Token` can be changed as follows:
 
 ```Java
-ApproovService.setApproovHeader("Authorization", "Bearer ");
+ApproovService.setTokenHeader("Authorization", "Bearer ");
 ```
 
 The first parameter is the new header name and the second a prefix to be added to the Approov token. This is primarily for integrations where the Approov Token JWT might need to be prefixed with `Bearer` and passed in the `Authorization` header.
@@ -56,14 +56,27 @@ ApproovService.setBindingHeader("Authorization");
 
 In this case it means that the value of `Authorization` holds the token value to be bound. This only needs to be called once. On subsequent requests the value of the specified header is read and its value set as the token binding value. Note that you should select a header whose value does not typically change from request to request, as each change requires a new Approov token to be fetched.
 
-### Prefetching
-If you wish to reduce the latency associated with fetching the first Approov token, then make this call immediately after initializing `ApproovService`:
+### Message Signing
+The `ApproovService` can add an installation message signature to each request, which your backend can check as well as the Approov token. Install the signer after `initialize`:
 
 ```Java
-ApproovService.prefetch();
+import io.approov.service.httpsurlconn.ApproovDefaultMessageSigning;
+
+...
+
+ApproovService.setServiceMutator(
+        new ApproovDefaultMessageSigning()
+                .setDefaultFactory(ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory())
+);
 ```
 
-This initiates the process of fetching an Approov token as a background task, so that a cached token is available immediately when subsequently needed, or at least the fetch time is reduced. Note that there is no point in performing a prefetch if you are using token binding.
+`addApproov` then signs each request that carries the Approov token. Your backend can check the signature only if the Approov token carries the install public key. Turn that on for your account:
+
+```
+approov policy -setInstallPubKey on
+```
+
+Each `initialize` resets the service mutator, so install it again after each `initialize`. See the service layer's [message signing](https://github.com/approov/approov-service-httpsurlconn/blob/main/ADVANCED.md#message-signing) documentation for the options, including requests with a body.
 
 ### Prechecking
 You may wish to do an early check in your app to present a warning to the user if it is not going to be able to obtain valid Approov tokens because it fails the attestation process. Here is an example of calling the appropriate method in `ApproovService`:

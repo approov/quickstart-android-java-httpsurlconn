@@ -26,7 +26,7 @@ These values can be changed at any time and will propagate within 5 minutes to a
 You can define up to 16 different secret values in this way.
 
 ## SUBSTITUTING THE SECRET AUTOMATICALLY
-If the secret is presented in an API header or query parameter, and you are able to use the `ApproovService` networking stack, then Approov can automatically substitute the secret value at runtime. You should use this method wherever possible.
+If the secret is presented in an API header, and you are able to use the `ApproovService` networking stack, then Approov can automatically substitute the secret value at runtime. You should use this method wherever possible.
 
 If the published code of your app currently uses `your-secret-value` then replace it with the value `your-secret-name`. This provides a placeholder value which can then be automatically substituted with the actual secret value at runtime, for validly attesting apps. The shipped app code will only contain the placeholder values.
 
@@ -40,23 +40,17 @@ With this in place the Approov networking interceptor should replace the `your-s
 
 You can see a [worked example](https://github.com/approov/quickstart-android-java-httpsurlconn/blob/master/SHAPES-EXAMPLE.md#shapes-app-with-secrets-protection) for the Shapes app.
 
-If the secret value is provided as a parameter in a URL query string then it is necessary to call a function that may rewrite the URL. This must be done before `openConnection()` is called. For instance, if you wish to substitute the parameter `your-param` then you must call:
-
-```Java
-url = ApproovService.substituteQueryParam(url, "your-param");
-```
-
-If no substitution is made then the return value is the same as the input [URL](https://developer.android.com/reference/java/net/URL), otherwise a new `URL` is created with the substituted parameter value. The call should transform any instance of a URL such as `https://your.domain/endpoint?your-param=your-secret-name` into `https://your.domain/endpoint?your-param=your-secret-value`. Note that this should only ever be applied to a `URL` with a host domain that has been added to Approov, so that either pinning or managed trust roots protection is being applied.
+The service layer does not substitute query parameters, because a `URL` cannot change once the connection is opened. If the secret value is provided as a parameter in a URL query string, [obtain the secret explicitly](#obtaining-the-secret-explicitly) and build the URL before you call `openConnection()`. Only send it to a host domain that has been added to Approov, so that either pinning or managed trust roots protection is being applied.
 
 ## OBTAINING THE SECRET EXPLICITLY
-In some cases it might not be possible to automatically substitute a secret in a header or query parameter. This might be because the secret is used in other ways in your application.
+In some cases it might not be possible to automatically substitute a secret in a header, for example in a query parameter. This might be because the secret is used in other ways in your application.
 
 In this case it is possible to make an explicit call at runtime to obtain the secret value, for apps passing attestation. Here is an example for using the required method in `ApproovService`:
 
 ```Java
-import io.approov.service.okhttp.ApproovException;
-import io.approov.service.okhttp.ApproovNetworkException;
-import io.approov.service.okhttp.ApproovRejectionException;
+import io.approov.service.httpsurlconn.ApproovException;
+import io.approov.service.httpsurlconn.ApproovNetworkException;
+import io.approov.service.httpsurlconn.ApproovRejectionException;
 
 ...
 
@@ -83,9 +77,9 @@ catch(ApproovException e) {
 > **IMPORTANT:** The secrets obtained should only ever be communicated externally from the app over channels using the Approov networking stack and which have been added as protected API domains. If not then it is possible for them to be intercepted by a Man-in-the-Middle (MitM) attack.
 
 ## HANDLING REJECTIONS
-If the app is not recognized as being valid by Approov then an `ApproovRejectionException` is thrown on the request and the API call is not completed. The secret value will never be communicated to the app in this case.
+If the app is not recognized as being valid by Approov then the secret is not substituted. The request still goes ahead, with the fetch status, for example `REJECTED`, in place of the secret on the header, so your API rejects it. The secret value will never be communicated to the app in this case.
 
-Your app should specifically catch this exception and provide some feedback to the user to explain why the app is not working. The `ApproovRejectionException` has a `getARC()` method which provides an [Attestation Response Code](https://approov.io/docs/latest/approov-usage-documentation/#attestation-response-code) which can provide more information about the status of the device, without revealing any details to the end user.
+To explain to the user why the app is not working, call [`fetchSecureString`](#obtaining-the-secret-explicitly) or [`precheck`](#prechecking), which throw an `ApproovRejectionException` in this case. The `ApproovRejectionException` has a `getARC()` method which provides an [Attestation Response Code](https://approov.io/docs/latest/approov-usage-documentation/#attestation-response-code) which can provide more information about the status of the device, without revealing any details to the end user.
 
 If you wish to provide more direct feedback then enable the [Rejection Reasons](https://approov.io/docs/latest/approov-usage-documentation/#rejection-reasons) feature:
 
@@ -134,15 +128,6 @@ This causes the `Bearer` prefix to be stripped before doing the lookup for the s
 In addition to secret values defined in the Approov cloud, it is also possible to get and set secure string values independently for each app instance. These are never communicated to the Approov cloud service, but are encrypted at rest using keys which can only be retrieved by passing apps. You can use this feature to protect user authorization tokens issued to individual apps or other sensitive customer data, for instance.
 
 App instance secure strings can be set and retrived using the [secret fetching code](#obtaining-the-secret-explicitly). You can define a new value for a given secret name by passing a value in the second parameter of `fetchSecureString`, rather than `null`. An empty string may be used to delete the secure string completely.
-
-### Prefetching
-If you wish to reduce the latency associated with substituting the first secret, then make this call immediately after initializing `ApproovService`:
-
-```Java
-ApproovService.prefetch();
-```
-
-This initiates the process of fetching the required information as a background task, so that it is available immediately when subsequently needed. Note the information will automatically expire after approximately 5 minutes.
 
 ### Prechecking
 You may wish to do an early check in your app to present a warning to the user if it is not going to be able to access secrets because it fails the attestation process. Here is an example of calling the appropriate method in `ApproovService`:
