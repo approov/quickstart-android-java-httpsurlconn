@@ -38,7 +38,7 @@ ApproovService.addSubstitutionHeader("your-header", null);
 
 With this in place the Approov networking interceptor should replace the `your-secret-name` with `your-secret-value` as required when the app passes attestation. Since the mapping lookup is performed on the secret name you have the flexibility of providing different secrets on different API calls, even if they are passed with the same header name.
 
-You can see a [worked example](https://github.com/approov/quickstart-android-java-httpsurlconn/blob/master/SHAPES-EXAMPLE.md#shapes-app-with-secrets-protection) for the Shapes app.
+You can see a [worked example](README.md#runtime-secrets) for the Shapes app.
 
 The service layer does not substitute query parameters, because a `URL` cannot change once the connection is opened. If the secret value is provided as a parameter in a URL query string, [obtain the secret explicitly](#obtaining-the-secret-explicitly) and build the URL before you call `openConnection()`. Only send it to a host domain that has been added to Approov, so that either pinning or managed trust roots protection is being applied.
 

@@ -1,107 +1,305 @@
-# Approov Quickstart: Android Java HttpsUrlConnection
+# Approov Tutorial: Android Java HttpsURLConnection
 
-This quickstart is written specifically for native Android apps that are written in Java and use [`HttpsUrlConnection`](https://developer.android.com/reference/javax/net/ssl/HttpsURLConnection) for making the API calls that you wish to protect with Approov. If this is not your situation then check if there is a more relevant Quickstart guide available.
+**This tutorial is for Android apps written in Java that use [HttpsURLConnection](https://developer.android.com/reference/javax/net/ssl/HttpsURLConnection) for their API calls.** It adds Approov to a sample app with the [Approov HttpsURLConnection package](https://github.com/approov/approov-service-httpsurlconn). Using another language or networking library? See the [other quickstarts](https://approov.io/resource/quickstarts/).
 
-This page provides all the steps for integrating Approov into your app. Additionally, a step-by-step tutorial guide using our [Shapes App Example](https://github.com/approov/quickstart-android-java-httpsurlconn/blob/master/SHAPES-EXAMPLE.md) is also available.
+The sample app, Shapes, asks an API for a random shape. Right now, anyone who copies the app's API key gets a shape too. **After this tutorial, only your app does.**
 
-To follow this guide you should have received an onboarding email for a trial or paid Approov account.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/how-it-works-dark.svg">
+  <img alt="Now the Shapes app and anyone with a copied API key both get a shape. After this tutorial the app proves to the Approov cloud that it is genuine, gets a token and sends it with a signed request, so a copied key is rejected." src="readme-images/how-it-works-light.svg">
+</picture>
 
-## ADDING APPROOV SERVICE DEPENDENCY
-The Approov integration is available via [`maven`](https://mvnrepository.com/repos/central). This allows inclusion into the project by simply specifying a dependency in the `gradle` files for the app.
-The `Maven` repository is already present in the gradle.build file so the only import you need to make is the actual service layer itself:
+## How the HttpsURLConnection package works
 
-```
+You don't rewrite your networking code. You open and set up each `HttpsURLConnection` as before, then pass it to `ApproovService.addApproov()` before you connect. That call adds what Approov needs to the request. In this tutorial that is a one-line change, in step 6.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/package-dark.svg">
+  <img alt="Your code opens and sets up each HttpsURLConnection as before, then passes it to ApproovService.addApproov before it connects. The connection keeps your own settings, and addApproov adds the Approov token, fills in secure strings, signs the request if you turn it on, and checks the connection goes to the real API. addApproov uses the Approov SDK, which talks to the Approov cloud." src="readme-images/package-light.svg">
+</picture>
+
+To add Approov to your own app later, follow the [package README](https://github.com/approov/approov-service-httpsurlconn).
+
+## What you will do
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/journey-dark.svg">
+  <img alt="What the API checks as you go: API key only at step 1, an Approov token from step 7, a signature from step 8, and at step 9 the API key is delivered at runtime as a secure string." src="readme-images/journey-light.svg">
+</picture>
+
+Nine steps, about 20 minutes. Each line of code you change is marked with a `STEP` comment and its number.
+
+## Before you start
+
+* An Approov account. Your **config string** is in your onboarding email.
+* The [Approov CLI](https://docs.approov.io/getting-started/cli-installation/), signed in. Step 9 needs an admin role.
+* [Android Studio](https://developer.android.com/studio) Meerkat 2024.3.1 or later.
+* An emulator or phone with Android 6.0 or later.
+* This repo:
+
+    ```sh
+    git clone https://github.com/approov/quickstart-android-java-httpsurlconn.git
+    ```
+
+## Run it
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-1-dark.svg">
+  <img alt="Step 1 of 9, run it. Changes: run the app." src="readme-images/step-1-light.svg">
+</picture>
+
+### Run the app
+
+Open the `shapes-app` folder in Android Studio and run the app. Tap **Get shape**.
+
+<img src="readme-images/shapes-good.png" width="240" alt="The Shapes app showing a square, with only the API key segment of the protection meter filled">
+
+The meter at the top shows what the API checks. Right now it checks only an API key, and the key is inside the app. **Anyone who copies the key gets a shape too.**
+
+<details>
+<summary>What else is on the screen</summary>
+
+* **Say hello** checks that the app can reach `https://shapes.approov.io/hello`.
+* When a request fails, the card under the shape says why and what to check.
+* Each result is also logged under the `Shapes` tag, for example `Shapes GET /v3/shapes 400 token_missing <request ID>`. Include that line if you contact Approov support.
+* Each request sends `X-Approov-Quickstart: quickstart-android-java-httpsurlconn`, so the Shapes API can count how many people reach each step.
+</details>
+
+## Set up Approov
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/part-setup-dark.svg">
+  <img alt="You change build.gradle, ShapesApp.java and MainActivity.java, and run approov api -add and approov appsigncert -add in the terminal, so the Approov cloud knows your API and your app." src="readme-images/part-setup-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-2-dark.svg">
+  <img alt="Step 2 of 9, set up Approov. Changes: build.gradle." src="readme-images/step-2-light.svg">
+</picture>
+
+### Add the package
+
+In `shapes-app/app/build.gradle`, add this line after `implementation 'androidx.appcompat:appcompat:1.4.1'`, then select **Sync Now**:
+
+```groovy
 implementation("io.approov:service.httpsurlconn:3.7.0")
 ```
 
-The service layer requires [core library desugaring](https://developer.android.com/studio/write/java8-support#library-desugaring) and a minimum SDK version of 23. Add the following to the app-level `build.gradle` file:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-3-dark.svg">
+  <img alt="Step 3 of 9, set up Approov. Changes: terminal." src="readme-images/step-3-light.svg">
+</picture>
 
-```
-android {
-    defaultConfig {
-        minSdkVersion 23
-    }
-    compileOptions {
-        coreLibraryDesugaringEnabled true
-    }
-}
+### Tell Approov about the API
 
-dependencies {
-    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
-}
+```sh
+approov api -add shapes.approov.io
 ```
 
-Use Android Gradle plugin 8.x or later. With Android Gradle plugin 7.x, the build fails in D8 with a `NullPointerException` while it processes the service layer. With Android Gradle plugin 8.x and no desugaring, the build fails with `Dependency 'io.approov:service.httpsurlconn:3.7.0' requires core library desugaring to be enabled`.
+<details>
+<summary>Why</summary>
 
-If your release build uses R8 (`minifyEnabled true`), add these rules to your ProGuard rules file. The Approov SDK refers to optional Google Play services and Play Integrity classes, and Android Gradle plugin 8 stops the build with `Missing class` errors if they are not present:
+The package adds an Approov token only to requests to domains you add here. Approov signs tokens for `shapes.approov.io` with a key the Shapes API knows, so the API can check them.
+</details>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-4-dark.svg">
+  <img alt="Step 4 of 9, set up Approov. Changes: terminal." src="readme-images/step-4-light.svg">
+</picture>
+
+### Register your debug certificate
+
+```sh
+approov appsigncert -add ~/.android/debug.keystore -storePassword android -autoReg -dev
 ```
--dontwarn com.google.android.gms.tasks.**
--dontwarn com.google.android.play.core.integrity.**
+
+On Windows the keystore is `%USERPROFILE%\.android\debug.keystore`. **The change takes up to 30 seconds to arrive**, so carry on with steps 5 and 6.
+
+<details>
+<summary>Why, and what if it fails</summary>
+
+Approov gives a valid token only to an app signed with a certificate you registered. Android Studio signs debug builds with this keystore. `-dev` marks it as a [development certificate](https://docs.approov.io/operations/app-signing-certificates/development-and-testing/), so the app also passes on an emulator and under the debugger. Never use `-dev` for your release certificate.
+
+If this keystore is already registered without `-dev`, the command fails. Find its fingerprint with `approov appsigncert -list`, remove it with `approov appsigncert -remove <fingerprint>`, and add it again.
+</details>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-5-dark.svg">
+  <img alt="Step 5 of 9, set up Approov. Changes: ShapesApp.java." src="readme-images/step-5-light.svg">
+</picture>
+
+### Start Approov when the app starts
+
+In `ShapesApp.java`, uncomment the two `STEP 5` lines. Replace `<enter-your-config-string-here>` with your config string:
+
+```java
+import io.approov.service.httpsurlconn.ApproovService;
+...
+        ApproovService.initialize(getApplicationContext(), "<enter-your-config-string-here>");
 ```
 
-Make sure you do a Gradle sync (by selecting `Sync Now` in the banner at the top of the modified `.gradle` file) after making these changes.
+The config string tells the Approov SDK which account your app belongs to, and holds that account's public key. It looks like `#123456#K/XPlLtfcwnWkzv99Wj5VmAxo4CrU267J1KlQyoz8Qo=`. It is not a secret. If you can't find it, run `approov sdk -getConfigString`.
 
-This package is actually an open source wrapper layer that allows you to easily use Approov with `HttpsUrlConnection`. This has a further dependency to the closed source [Approov SDK](https://central.sonatype.com/artifact/io.approov/approov-android-sdk/3.7.0).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-6-dark.svg">
+  <img alt="Step 6 of 9, set up Approov. Changes: MainActivity.java." src="readme-images/step-6-light.svg">
+</picture>
 
-## MANIFEST CHANGES
-The following app permissions need to be available in the manifest to use Approov:
+### Send requests through Approov
+
+In `MainActivity.java`, uncomment the two `STEP 6` lines: the import, and the `addApproov` call in `openShapes()`:
+
+```java
+import io.approov.service.httpsurlconn.ApproovService;
+...
+        ApproovService.addApproov(connection);
+```
+
+<details>
+<summary>What addApproov does</summary>
+
+For each request to a domain you added in step 3, it:
+
+* fetches an Approov token and sends it in the `Approov-Token` header
+* checks that the connection goes to the real API, using Approov's [Managed Trust Roots](https://docs.approov.io/security-configuration/dynamic-pinning/#managed-trust-roots), so a proxy can't read or change the request
+
+It changes the connection in place, so call it after you set the headers and before `connect()`. **Say hello** doesn't call it, because `/hello` is not protected.
+</details>
+
+## Prove it's your app
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/part-token-dark.svg">
+  <img alt="The app proves to the Approov cloud that it is genuine and gets a token. Its request carries the API key, the Approov token and a signature, and the Shapes API checks all three." src="readme-images/part-token-light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-7-dark.svg">
+  <img alt="Step 7 of 9, prove it's your app. Changes: strings.xml, run the app." src="readme-images/step-7-light.svg">
+</picture>
+
+### Check the Approov token
+
+In `strings.xml`, change `v1` to `v3` in `shapes_url`:
 
 ```xml
-<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-<uses-permission android:name="android.permission.INTERNET" />
+<string name="shapes_url">https://shapes.approov.io/v3/shapes/</string>
 ```
 
-Note that the minimum SDK version you can use with the Approov package is 23 (Android 6.0). 
+Run the app and tap **Get shape**. You should see:
 
-Please [read this](https://approov.io/docs/latest/approov-usage-documentation/#targeting-android-11-and-above) section of the reference documentation if targeting Android 11 (API level 30) or above.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/meter-v3-dark.svg">
+  <img alt="Protection meter with API key and Approov on, Signature off" src="readme-images/meter-v3-light.svg">
+</picture>
 
-## INITIALIZING APPROOV SERVICE
-In order to use the `ApproovService` you must initialize it when your app is created, usually in the `onCreate` method:
+**A copied key is no longer enough.** The v3 endpoint also needs a valid Approov token, and only your app, on a device that passed Approov's checks, gets one. No shape? See [If you don't get a shape](#if-you-dont-get-a-shape).
 
-```Java
-import io.approov.service.httpsurlconn.ApproovService;
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-8-dark.svg">
+  <img alt="Step 8 of 9, prove it's your app. Changes: ShapesApp.java, terminal, strings.xml, run the app." src="readme-images/step-8-light.svg">
+</picture>
 
-public class YourApp extends Application {
-    @Override
-    public void onCreate() {
-        super.onCreate();
-        ApproovService.initialize(getApplicationContext(), "<enter-your-config-string-here>");
-    }
-}
-```
+### Sign each request
 
-The `<enter-your-config-string-here>` is a custom string that configures your Approov account access. This will have been provided in your Approov onboarding email.
+1. In `ShapesApp.java`, uncomment the `STEP 8` import and the `STEP 8` lines.
+2. Put each app install's public key in its token, so the API can check signatures:
 
-Each `initialize` resets the `ApproovService` configuration to its defaults, so make any other `ApproovService` configuration calls, such as `setServiceMutator`, after it.
+    ```sh
+    approov policy -setInstallPubKey on
+    ```
 
-## USING APPROOV SERVICE
-You can then make Approov enabled `HttpsUrlConnection` API calls using the following call on any `HttpsUrlConnection` connection, just before the connection is made:
+3. In `strings.xml`, change `v3` to `v5` in `shapes_url`.
 
-```Java
-ApproovService.addApproov(connection);
-```
+Run the app and tap **Get shape**. You should see:
 
-> **NOTE:** It is important that this call is made just prior to the connection being made and thus within any retry loop, to ensure that an updated Approov token is always made available on the connection request.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/meter-v5-dark.svg">
+  <img alt="Protection meter with API key, Approov and Signature all on" src="readme-images/meter-v5-light.svg">
+</picture>
 
-For API domains that are configured to be protected with an Approov token, this adds the `Approov-Token` header and pins the connection. This may also substitute header values when using secrets protection.
+<details>
+<summary>Why sign requests</summary>
 
-A connection that `addApproov` changed does not follow redirects by itself, so the Approov headers are never sent to another location. To follow a redirect, open a new connection to the new location and call `addApproov` on it.
+A token proves the app is genuine, but someone who captures a token could attach it to a different request until it expires. A signature covers the request itself, and is made with a key that never leaves this app install: it is held in the Android Keystore. The package adds `Signature` and `Signature-Input` headers to each request that carries a token.
 
-Approov errors will generate an `ApproovException`, which is a type of `IOException`. This may be further specialized into an `ApproovNetworkException`, indicating an issue with networking that should provide an option for a user initiated retry.
+The `STEP 8` lines must come after `initialize`, because `initialize` resets the configuration. If message signing is off for your account, you still get a shape, and the meter says the requests are not signed. More in [message signing](https://github.com/approov/approov-service-httpsurlconn/blob/main/ADVANCED.md#message-signing).
+</details>
 
-## CHECKING IT WORKS
-Initially you won't have set which API domains to protect, so the any `addApproov` call will not add anything. It will have called Approov though and made contact with the Approov cloud service. You will see logging from Approov saying `UNKNOWN_URL`.
+## Runtime Secrets
 
-Your Approov onboarding email should contain a link allowing you to access [Live Metrics Graphs](https://approov.io/docs/latest/approov-usage-documentation/#metrics-graphs). After you've run your app with Approov integration you should be able to see the results in the live metrics within a minute or so. At this stage you could even release your app to get details of your app population and the attributes of the devices they are running upon.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/part-secret-dark.svg">
+  <img alt="Your code sends a placeholder. The Approov package swaps in the real key, which the Approov cloud delivers at runtime as a secure string only to a genuine app, and the Shapes API gets the real key." src="readme-images/part-secret-light.svg">
+</picture>
 
-## NEXT STEPS
-To actually protect your APIs and/or secrets there are some further steps. Approov provides two different options for protection:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="readme-images/step-9-dark.svg">
+  <img alt="Step 9 of 9, Runtime Secrets. Changes: strings.xml, terminal, ShapesApp.java, run the app." src="readme-images/step-9-light.svg">
+</picture>
 
-* [API PROTECTION](https://github.com/approov/quickstart-android-java-httpsurlconn/blob/master/API-PROTECTION.md): You should use this if you control the backend API(s) being protected and are able to modify them to ensure that a valid Approov token is being passed by the app. An [Approov Token](https://approov.io/docs/latest/approov-usage-documentation/#approov-tokens) is short lived crytographically signed JWT proving the authenticity of the call.
+### Deliver the API key at runtime
 
-* [SECRETS PROTECTION](https://github.com/approov/quickstart-android-java-httpsurlconn/blob/master/SECRETS-PROTECTION.md): This allows app secrets, including API keys for 3rd party services, to be protected so that they no longer need to be included in the released app code. These secrets are only made available to valid apps at runtime.
+Use this when you can't change the API, for example when a third party runs it. With Approov Runtime Secrets, the key no longer ships in your app. Approov stores it as a **secure string** and delivers it at runtime, only to your genuine app.
 
-Note that it is possible to use both approaches side-by-side in the same app.
+1. In `strings.xml`, change `v5` back to `v1` in `shapes_url`, and replace the API key with a placeholder:
 
-See [REFERENCE](https://github.com/approov/quickstart-android-java-httpsurlconn/blob/master/REFERENCE.md) for a complete list of all of the `ApproovService` methods.
+    ```xml
+    <string name="shapes_api_key">shapes_api_key_placeholder</string>
+    ```
+
+2. Store the real key in Approov as a secure string:
+
+    ```sh
+    approov secstrings -addKey shapes_api_key_placeholder -predefinedValue yXClypapWNHIifHUWmBIyPFAm
+    ```
+
+3. In `ShapesApp.java`, uncomment the `STEP 9` line.
+
+Run the app and tap **Get shape**. You get a shape, **but the key is no longer in the app.** The app sends the placeholder, and the package swaps in the secure string just before the request leaves, only on a device that passed Approov's checks.
+
+<details>
+<summary>More about secure strings</summary>
+
+The `STEP 9` line tells the package that the `Api-Key` header holds the name of a [secure string](https://docs.approov.io/backend-integration/secure-strings/). You can use both approaches in one app: tokens for the APIs you run, secure strings for the ones you don't.
+</details>
+
+## If you don't get a shape
+
+The card under the shape says what went wrong. Tap the copy button to copy the request ID for support.
+
+<img src="readme-images/shapes-token-missing.png" width="240" alt="The Shapes app showing a token_missing rejection with a hint">
+
+| The card shows | Check |
+|---|---|
+| `token_missing` | Step 6 is done, and `approov api -list` shows `shapes.approov.io` (step 3). |
+| `token_signature_invalid` | The device failed Approov's checks. Check step 4, and wait 30 seconds after it. |
+| `api_key_invalid` | In step 9, check the `secstrings` command and the `STEP 9` line. |
+| Not sent, with an ARC | Approov stopped the request. Send the ARC to support, or [decode it](https://docs.approov.io/app-integration/frontend/attestation/#decoding-an-attestation-response-code). |
+| Not sent, pinning check | A proxy such as Charles or mitmproxy is intercepting traffic. Turn it off. |
+
+<details>
+<summary>Still stuck</summary>
+
+* See why a device failed: turn on the package's debug log, then look in logcat for the token line and its `arc` value. More in [diagnostics](https://github.com/approov/approov-service-httpsurlconn/blob/main/ADVANCED.md#diagnostics).
+
+    ```sh
+    adb shell setprop log.tag.ApproovService DEBUG
+    ```
+
+* See your account's results with `approov metrics`. They show up within a minute.
+* If your device fails your security policy, for example because it is rooted, force the device that fetched a token most recently to pass:
+
+    ```sh
+    approov forcepass -addDevice latest
+    ```
+</details>
+
+## Next: your own app
+
+The Shapes API did the server side for you. For your own app:
+
+1. Add Approov with the [package README](https://github.com/approov/approov-service-httpsurlconn).
+2. [Check Approov tokens on your backend](https://docs.approov.io/getting-started/integrate-backend/). Until your backend checks them, your API is not protected.
+3. [Register your release signing certificate](https://docs.approov.io/getting-started/add-app-signing-certificates/).
+4. [Go live](https://docs.approov.io/getting-started/go-live/): monitor first, then reject requests without a valid token.
